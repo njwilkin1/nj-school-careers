@@ -3,7 +3,7 @@ const pricingPlans = [
     title: "Standard Job Posting",
     price: "$149",
     description:
-      "Submit one job opening with your application link. We review it before it goes live; it does not receive Featured or Urgent placement.",
+      "Advertise one school vacancy on our New Jersey-focused job board. Include position details and a direct link to your school's application process.",
     button: "Post a Job",
     link: "https://buy.stripe.com/cNi4gBeaWfT5cW16GC8IU0a",
   },
@@ -11,16 +11,16 @@ const pricingPlans = [
     title: "Featured Job Visibility",
     price: "$79",
     description:
-      "Highlight one job with a Featured Placement badge and higher placement in job listings. Urgent jobs still appear first.",
-    button: "Boost a Job",
+      "Give an eligible existing job listing greater visibility with a Featured badge and higher placement in job listings. Urgent postings retain priority.",
+    button: "Feature an Existing Job",
     link: "https://buy.stripe.com/cNiaEZeaWdKXbRXe948IU0b",
   },
   {
     title: "Urgent Hiring Promotion",
     price: "$149",
     description:
-      "Mark one job as urgent. It gets an Urgent Hiring badge and appears before featured and standard listings.",
-    button: "Promote Opening",
+      "Highlight an eligible existing vacancy with an Urgent Hiring badge and priority placement ahead of featured and standard listings.",
+    button: "Promote an Existing Job",
     link: "https://buy.stripe.com/cNieVf6Iu7mze054yu8IU0c",
   },
   {
@@ -70,12 +70,11 @@ export default function PricingPage() {
           </p>
 
           <h1 className="text-4xl md:text-5xl font-bold text-[#0f172a] mb-6">
-            Employer Pricing
+            Reach New Jersey Educators. Promote Your School Vacancies.
           </h1>
 
           <p className="text-lg text-slate-600 max-w-3xl mx-auto leading-relaxed">
-            Simple recruiting plans for New Jersey school districts, private
-            schools, charter schools, and education organizations.
+            Advertise teaching, administrative, and support staff openings on a job board dedicated to New Jersey education. Applicants apply directly through your school&apos;s preferred application process.
           </p>
         </div>
 
@@ -128,6 +127,45 @@ export default function PricingPage() {
             </div>
           ))}
         </div>
+
+        {/* FAQ Section */}
+        <section className="mt-16" aria-labelledby="pricing-faq-heading">
+          <h2
+            id="pricing-faq-heading"
+            className="text-3xl font-bold text-[#0f172a] text-center mb-8"
+          >
+            Frequently Asked Questions
+          </h2>
+
+          <div className="grid grid-cols-1 gap-4 max-w-4xl mx-auto">
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+              <h3 className="text-lg font-bold text-[#0f172a]">
+                Does NJSchoolCareers.com guarantee applicants or a hire?
+              </h3>
+              <p className="mt-3 text-slate-600 leading-relaxed">
+                No. We provide recruitment advertising and visibility, but applicant responses and hiring outcomes are not guaranteed.
+              </p>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+              <h3 className="text-lg font-bold text-[#0f172a]">
+                Where do candidates submit applications?
+              </h3>
+              <p className="mt-3 text-slate-600 leading-relaxed">
+                Applicants are directed to the employer&apos;s application website, applicant tracking system, or designated application email.
+              </p>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+              <h3 className="text-lg font-bold text-[#0f172a]">
+                Can our school pay using a purchase order?
+              </h3>
+              <p className="mt-3 text-slate-600 leading-relaxed">
+                Yes. Email info@njschoolcareers.com to arrange purchase-order billing.
+              </p>
+            </div>
+          </div>
+        </section>
 
         {/* PO Section */}
         <div className="mt-16 bg-white rounded-2xl border border-slate-200 p-8 shadow-sm">
