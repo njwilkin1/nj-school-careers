@@ -52,4 +52,5 @@ test "$(submit "$winner")" = duplicate
 test "$("${psql_cmd[@]}" -Aqt -c "select count(*) from public.jobs where status = 'pending';")" = 1
 test "$("${psql_cmd[@]}" -Aqt -c "select count(*) from public.jobs_browse;")" = 0
 test "$("${psql_cmd[@]}" -Aqt -c "select remaining_posts from public.employer_orders where employer_email = 'po@example.invalid';")" = 0
-printf 'PostgreSQL billing, authorization, rollback and concurrent-write checks passed.\n'
+"${psql_cmd[@]}" < "$root/tests/sql/jobs-browse-regression.sql"
+printf 'PostgreSQL billing, authorization, rollback, concurrent-write and browse visibility checks passed.\n'

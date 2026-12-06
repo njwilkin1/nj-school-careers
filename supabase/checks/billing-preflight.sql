@@ -45,4 +45,8 @@ from (
 select count(*) as malformed_credit_balances
 from public.employer_orders where remaining_posts < 0;
 
+-- Review legacy rows privately. NULL does not by itself establish approval.
+select count(*) as manual_jobs_without_publication_status
+from public.jobs where status is null;
+
 rollback;
