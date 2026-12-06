@@ -65,31 +65,16 @@ export default async function Home() {
   const { data, error } = await supabase
     .from("jobs")
     .select("slug, title, district, location, county, type, posted, applyUrl, is_featured, is_urgent")
-    .eq("is_featured", true)
+    .or("is_featured.eq.true,is_urgent.eq.true")
     .eq("status", "published")
     .order("posted", { ascending: false })
     .limit(18);
 
   if (error) {
-    console.error("Homepage featured jobs fetch error:", error);
+    console.error("Homepage promoted jobs fetch error:", error);
   }
 
-  const featuredJobs: Job[] = data ?? [];
-
-  const { data: recentData, error: recentError } = await supabase
-    .from("jobs")
-    .select("slug, title, district, location, county, type, posted, applyUrl, is_featured, is_urgent")
-    .eq("status", "published")
-    .order("posted", { ascending: false })
-    .limit(6);
-
-  if (recentError) {
-    console.error("Homepage recent jobs fetch error:", recentError);
-  }
-
-  const recentJobs: Job[] = recentData ?? [];
-  const showFeatured = featuredJobs.length > 0;
-  const displayedJobs = showFeatured ? featuredJobs : recentJobs;
+  const promotedJobs: Job[] = data ?? [];
 
   const popularSearches = defaultSearches;
 
@@ -183,40 +168,40 @@ export default async function Home() {
         </div>
       </section>
 
-      {/* FEATURED JOBS */}
-      <section className="mx-auto max-w-[1400px] px-6 py-12">
-        <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-          <div>
-            <p className="text-sm font-semibold uppercase tracking-[0.2em] text-blue-600">
-              {showFeatured ? "Featured Jobs" : "Recent Jobs"}
-            </p>
-            <h2 className="mt-2 text-3xl font-bold tracking-tight">
-              {showFeatured ? "Highlighted openings from New Jersey schools" : "Recent New Jersey education jobs"}
-            </h2>
-            <p className="mt-3 max-w-2xl text-sm text-slate-600">
-              {showFeatured ? "Explore featured school openings across New Jersey." : "Explore newly posted opportunities and apply with the employer."}
-            </p>
+      {/* PROMOTED JOBS */}
+      {promotedJobs.length > 0 && (
+        <section className="mx-auto max-w-[1400px] px-6 py-12">
+          <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+            <div>
+              <p className="text-sm font-semibold uppercase tracking-[0.2em] text-blue-600">
+                Featured Jobs
+              </p>
+              <h2 className="mt-2 text-3xl font-bold tracking-tight">
+                Highlighted openings from New Jersey schools
+              </h2>
+              <p className="mt-3 max-w-2xl text-sm text-slate-600">
+                Explore featured school openings across New Jersey.
+              </p>
+            </div>
+
+            <a
+              href="/employers/pricing"
+              className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium transition hover:border-orange-500 hover:text-orange-600"
+            >
+              Post a Featured Job
+            </a>
           </div>
 
-          <a
-            href="/employers/pricing"
-            className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium transition hover:border-orange-500 hover:text-orange-600"
-          >
-            {showFeatured ? "Post a Featured Job" : "Promote a Job"}
-          </a>
-        </div>
-
-        <div className="mt-8 grid gap-5 lg:grid-cols-2">
-          {displayedJobs.length > 0 ? (
-            displayedJobs.map((job) => (
+          <div className="mt-8 grid gap-5 lg:grid-cols-2">
+            {promotedJobs.map((job) => (
               <article
                 key={`${job.slug || job.applyUrl || job.title}-${job.district}`}
-                className={`rounded-3xl border-2 bg-white p-5 shadow-sm transition hover:shadow-lg ${showFeatured ? "border-teal-300" : "border-slate-200"}`}
+                className="rounded-3xl border-2 border-teal-300 bg-white p-5 shadow-sm transition hover:shadow-lg"
               >
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      {showFeatured && (
+                      {job.is_featured && (
                         <span className="rounded-full bg-teal-100 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-teal-700">
                           Featured Employer
                         </span>
@@ -276,25 +261,19 @@ export default async function Home() {
                   />
                 </div>
               </article>
-            ))
-          ) : (
-            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-              <p className="text-slate-600">
-                Browse all jobs to find current openings.
-              </p>
-            </div>
-          )}
-        </div>
+            ))}
+          </div>
 
-        <div className="mt-8 text-center">
-          <a
-            href="/jobs"
-            className="inline-flex items-center justify-center rounded-xl bg-blue-700 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800"
-          >
-            Browse all NJ education jobs →
-          </a>
-        </div>
-      </section>
+          <div className="mt-8 text-center">
+            <a
+              href="/jobs"
+              className="inline-flex items-center justify-center rounded-xl bg-blue-700 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800"
+            >
+              Browse all NJ education jobs →
+            </a>
+          </div>
+        </section>
+      )}
 
       {/* TRUSTED BY NJ SCHOOLS */}
       <section className="border-t border-slate-200 bg-white">
