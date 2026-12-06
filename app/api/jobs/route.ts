@@ -1,6 +1,6 @@
-import { createClient } from "@supabase/supabase-js";
-import { NextResponse } from "next/server";
-import { Resend } from "resend";
+import { NextRequest, NextResponse } from "next/server";
+import { isCrossOrigin, normalizeEmployerEmail, postingSession } from "@/app/lib/employer-access";
+import { billingDatabase, notifyBillingAdmin } from "@/app/lib/server-services";
 
 function slugify(value: string) {
   return value
@@ -29,20 +29,23 @@ function addDays(dateString: string, days: number) {
   return date.toISOString().slice(0, 10);
 }
 
-export async function POST(req: Request) {
+function isDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+export async function POST(req: NextRequest) {
+  const sessionHash = postingSession(req);
+  if (!sessionHash || isCrossOrigin(req)) {
+    return NextResponse.json({ error: "Employer email verification is required." }, { status: 403 });
+  }
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body.requestId !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.requestId)) {
+    return NextResponse.json({ error: "Invalid posting request." }, { status: 400 });
+  }
   try {
-    const body = await req.json();
-
-    const employerEmail = String(body.employerEmail || "").trim().toLowerCase();
-    const employerOrderId = String(body.employerOrderId || "").trim();
-
-    if (!employerEmail || !employerOrderId) {
-      return NextResponse.json(
-        { error: "Employer access verification is required." },
-        { status: 403 }
-      );
-    }
-
     const title = String(body.title || "").trim();
     const district = String(body.district || "").trim();
     const city = String(body.city || "").trim();
@@ -52,8 +55,14 @@ export async function POST(req: Request) {
     const postingDate =
       String(body.postingDate || "").trim() ||
       new Date().toISOString().slice(0, 10);
+    if (!isDate(postingDate)) {
+      return NextResponse.json({ error: "Invalid posting date." }, { status: 400 });
+    }
     const applicationDeadline =
       String(body.applicationDeadline || "").trim() || addDays(postingDate, 45);
+    if (!isDate(applicationDeadline) || applicationDeadline < postingDate) {
+      return NextResponse.json({ error: "Invalid application deadline." }, { status: 400 });
+    }
     const salary = String(body.salary || "").trim();
     const benefits = String(body.benefits || "").trim();
     const description = String(body.description || "").trim();
@@ -72,7 +81,11 @@ export async function POST(req: Request) {
     if (!description) return NextResponse.json({ error: "Job description is required." }, { status: 400 });
     if (!contactName) return NextResponse.json({ error: "Contact name is required." }, { status: 400 });
     if (!contactTitle) return NextResponse.json({ error: "Contact title is required." }, { status: 400 });
-    if (!contactEmail) return NextResponse.json({ error: "Contact email is required." }, { status: 400 });
+    if (!normalizeEmployerEmail(contactEmail)) return NextResponse.json({ error: "A valid contact email is required." }, { status: 400 });
+    if ([title, district, city, county, location, type, salary, contactName, contactTitle].some((field) => field.length > 250) ||
+      benefits.length > 4000 || applyUrl.length > 2048) {
+      return NextResponse.json({ error: "One or more job details are too long." }, { status: 400 });
+    }
 
     if (description.length > 2000) {
       return NextResponse.json(
@@ -91,142 +104,45 @@ export async function POST(req: Request) {
       );
     }
 
-    const supabase = createClient(
-      process.env.SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    );
-
-    const { data: order, error: orderError } = await supabase
-      .from("employer_orders")
-      .select("id, employer_email, plan_type, remaining_posts, unlimited_until, has_featured, has_urgent, status")
-      .eq("id", employerOrderId)
-      .eq("employer_email", employerEmail)
-      .eq("status", "active")
-      .single();
-
-    if (orderError || !order) {
-      return NextResponse.json(
-        { error: "No active employer plan found." },
-        { status: 403 }
-      );
-    }
-
-    const now = new Date();
-
-    const hasRemainingPosts =
-      typeof order.remaining_posts === "number" && order.remaining_posts > 0;
-
-    const hasUnlimitedAccess =
-      order.unlimited_until && new Date(order.unlimited_until) > now;
-
-    if (!hasRemainingPosts && !hasUnlimitedAccess) {
-      return NextResponse.json(
-        { error: "This employer plan does not have any active posting access." },
-        { status: 403 }
-      );
-    }
-
-    const slug = slugify(`${title}-${district}-${city}-${Date.now()}`);
-
-    const { error } = await supabase.from("jobs").insert({
-      title,
-      district,
-      city,
-      county,
-      location,
-      type,
-      posted: postingDate,
-      closing_date: applicationDeadline,
-      salary_range: salary,
-      benefits,
-      job_description: description,
-      applyUrl,
-      contact_name: contactName,
-      contact_title: contactTitle,
-      contact_email: contactEmail,
-      employer_email: employerEmail,
-      employer_order_id: employerOrderId,
-      is_featured: !!order.has_featured,
-      is_urgent: !!order.has_urgent,
-      slug,
-      status: "pending",
-    });
-
-    if (error) {
-      console.error("SUPABASE ERROR:", error);
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
-    if (typeof order.remaining_posts === "number" && order.remaining_posts > 0) {
-      const newRemainingPosts = order.remaining_posts - 1;
-
-      const { error: updateOrderError } = await supabase
-        .from("employer_orders")
-        .update({
-          remaining_posts: newRemainingPosts,
-          status: newRemainingPosts <= 0 ? "used" : "active",
-        })
-        .eq("id", employerOrderId);
-
-      if (updateOrderError) {
-        console.error("ORDER UPDATE ERROR:", updateOrderError);
-      }
-    }
-
-    try {
-      const resend = new Resend(process.env.RESEND_API_KEY);
-
-      await resend.emails.send({
-        from:
-          process.env.ALERTS_FROM_EMAIL ||
-          "alerts@mail.njschoolcareers.com",
-        to: process.env.ADMIN_ALERT_EMAIL || "info@njschoolcareers.com",
-        subject: `New job submitted: ${title}`,
-        html: `
-          <h2>New Job Submitted for Review</h2>
-          <p><strong>Title:</strong> ${title}</p>
-          <p><strong>District:</strong> ${district}</p>
-          <p><strong>City:</strong> ${city}</p>
-          <p><strong>County:</strong> ${county}</p>
-          <p><strong>Type:</strong> ${type}</p>
-          <p><strong>Posting Date:</strong> ${new Date(postingDate).toLocaleDateString("en-US")}</p>
-          <p><strong>Application Deadline:</strong> ${new Date(applicationDeadline).toLocaleDateString("en-US")}</p>
-          <p><strong>Salary:</strong> ${salary}</p>
-          <p><strong>Benefits:</strong> ${benefits}</p>
-          <p><strong>Featured:</strong> ${order.has_featured ? "Yes" : "No"}</p>
-          <p><strong>Urgent:</strong> ${order.has_urgent ? "Yes" : "No"}</p>
-          <p><strong>Employer Email:</strong> ${employerEmail}</p>
-          <p><strong>Contact:</strong> ${contactName || "Not provided"}</p>
-          <p><strong>Contact Title:</strong> ${contactTitle || "Not provided"}</p>
-          <p><strong>Contact Email:</strong> ${contactEmail || "Not provided"}</p>
-          <p><strong>Apply URL/Email:</strong> ${applyUrl}</p>
-          <p>
-            <a href="https://www.njschoolcareers.com/admin">
-              Review in Admin Dashboard
-            </a>
-          </p>
-        `,
-      });
-    } catch (emailError) {
-      console.error("EMAIL ALERT ERROR:", emailError);
-    }
-
-    return NextResponse.json({
-      success: true,
-      message: "Job submitted successfully.",
-      job: {
-        title,
-        district,
-        posted: postingDate,
-        application_deadline: applicationDeadline,
+    const supabase = billingDatabase();
+    const { data, error } = await supabase.rpc("submit_employer_job", {
+      p_session_hash: sessionHash,
+      p_request_id: body.requestId,
+      p_job: {
+        title, district, city, county, location, type, posted: postingDate,
+        closing_date: applicationDeadline, salary_range: salary, benefits,
+        job_description: description, applyUrl, contact_name: contactName,
+        contact_title: contactTitle, contact_email: contactEmail,
+        slug: slugify(`${title}-${district}-${city}`) || "job",
       },
     });
-  } catch (err: any) {
-    console.error("API ERROR:", err);
-
-    return NextResponse.json(
-      { error: err.message || "Something went wrong." },
-      { status: 500 }
-    );
+    if (error) throw new Error("job_submission_failed");
+    if (data?.status === "unauthorized") {
+      return NextResponse.json({ error: "Employer email verification has expired. Please verify again." }, { status: 403 });
+    }
+    if (data?.status === "no_credit" || data?.status === "conflict") {
+      const error = data.status === "no_credit"
+        ? "No active posting credit is available. If you just paid, allow time for processing."
+        : "This submission was already received with different details.";
+      return NextResponse.json({ error }, { status: 409 });
+    }
+    if (data?.status !== "created" && data?.status !== "duplicate") {
+      throw new Error("job_submission_result_unexpected");
+    }
+    if (data.status === "created") {
+      try {
+        await notifyBillingAdmin("New job submitted for review",
+          `${title} at ${district} is pending review in the admin dashboard.`, `employer-job/${body.requestId}`);
+      } catch {
+        console.error("Employer job notification could not be delivered");
+      }
+    }
+    return NextResponse.json({
+      success: true,
+      job: { title, district, posted: postingDate, application_deadline: applicationDeadline },
+    });
+  } catch {
+    console.error("Employer job submission failed");
+    return NextResponse.json({ error: "Unable to submit the job right now." }, { status: 500 });
   }
 }

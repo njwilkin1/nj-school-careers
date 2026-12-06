@@ -1,5 +1,7 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+
 declare global {
   interface Window {
     gtag?: (...args: any[]) => void;
@@ -7,6 +9,7 @@ declare global {
 }
 
 export default function JobSearchForm() {
+  const router = useRouter();
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -35,7 +38,7 @@ export default function JobSearchForm() {
     if (search) params.set("search", search);
     if (location) params.set("location", location);
 
-    window.location.href = `/jobs?${params.toString()}`;
+    router.push(`/jobs?${params.toString()}`);
   }
 
   return (

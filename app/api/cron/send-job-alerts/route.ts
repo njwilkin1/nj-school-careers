@@ -1,3 +1,4 @@
+import { createUnsubscribeUrl } from "@/app/lib/alert-unsubscribe";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { Resend } from "resend";
@@ -9,6 +10,7 @@ type Subscriber = {
   keyword: string | null;
   job_type: string | null;
   priority_status?: string | null;
+  priority_paid_through?: string | null;
   last_alert_sent_at?: string | null;
   verified_at?: string | null;
   email_verified?: boolean | null;
@@ -104,7 +106,8 @@ function buildEmailHtml(
   jobsToSend: Job[],
   email: string,
   totalMatches: number,
-  isPriority: boolean
+  isPriority: boolean,
+  unsubscribeSecret: string
 ): string {
   const headingText =
     totalMatches > jobsToSend.length
@@ -113,9 +116,7 @@ function buildEmailHtml(
         ? "We found 1 new New Jersey education job that matches your alert preferences."
         : `We found ${jobsToSend.length} new New Jersey education jobs that match your alert preferences.`;
 
-  const unsubscribeUrl = `https://www.njschoolcareers.com/api/unsubscribe?email=${encodeURIComponent(
-    email
-  )}`;
+  const unsubscribeUrl = createUnsubscribeUrl(email, unsubscribeSecret).replaceAll("&", "&amp;");
 
   return `
     <div style="background:#f8fafc;padding:40px 20px;font-family:Arial,Helvetica,sans-serif;">
@@ -300,7 +301,7 @@ export async function GET(req: Request) {
       await supabase
         .from("job_alert_subscribers")
         .select(
-          "email, county, keyword, job_type, priority_status, last_alert_sent_at, verified_at, email_verified, is_verified, unsubscribed_at, is_unsubscribed, status"
+          "email, county, keyword, job_type, priority_status, priority_paid_through, last_alert_sent_at, verified_at, email_verified, is_verified, unsubscribed_at, is_unsubscribed, status"
         );
 
     if (subscriberError) {
@@ -314,7 +315,8 @@ export async function GET(req: Request) {
 
     for (const sub of (subscribers || []) as Subscriber[]) {
       const isPriority =
-        normalize(sub.priority_status) === "active";
+        normalize(sub.priority_status) === "active" &&
+        (!sub.priority_paid_through || Date.parse(sub.priority_paid_through) > Date.now());
 
       if (isPriority) {
         // Priority subscribers are still allowed if they are active, but they must not be unsubscribed or invalid.
@@ -410,7 +412,8 @@ export async function GET(req: Request) {
         jobsToSend,
         sub.email,
         unsentJobs.length,
-        isPriority
+        isPriority,
+        cronSecret
       );
 
       const emailResult = await resend.emails.send({

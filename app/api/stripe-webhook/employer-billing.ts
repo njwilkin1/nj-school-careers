@@ -1,304 +1,127 @@
-export type RpcResult = {
-  data: unknown;
-  error: unknown;
-};
+import type Stripe from "stripe";
 
 export type RpcExecutor = (
   functionName: string,
   parameters: Record<string, unknown>
-) => PromiseLike<RpcResult>;
+) => PromiseLike<{ data: unknown; error: unknown }>;
 
-export type EmployerProductPlan = {
-  planType: string;
-  remainingPosts: number | null;
-  hasFeatured: boolean;
-  hasUrgent: boolean;
-  hasSocial: boolean;
-  requiresSubscriptionPeriod: boolean;
+const plans = {
+  "standard job posting": { cents: 14900, featured: false, urgent: false },
+  "featured job visibility": { cents: 7900, featured: true, urgent: false },
+  "urgent hiring promotion": { cents: 14900, featured: false, urgent: true },
 };
 
-export function getEmployerProductPlan(productName: string): EmployerProductPlan | null {
-  const normalized = String(productName || "").trim();
-
-  if (!normalized) {
-    return null;
-  }
-
-  const lower = normalized.toLowerCase();
-
-  if (lower.includes("standard job posting")) {
-    return {
-      planType: "single_job",
-      remainingPosts: 1,
-      hasFeatured: false,
-      hasUrgent: false,
-      hasSocial: false,
-      requiresSubscriptionPeriod: false,
-    };
-  }
-
-  if (lower.includes("featured job visibility")) {
-    return {
-      planType: "single_job",
-      remainingPosts: 1,
-      hasFeatured: true,
-      hasUrgent: false,
-      hasSocial: false,
-      requiresSubscriptionPeriod: false,
-    };
-  }
-
-  if (lower.includes("urgent hiring promotion")) {
-    return {
-      planType: "single_job",
-      remainingPosts: 1,
-      hasFeatured: false,
-      hasUrgent: true,
-      hasSocial: false,
-      requiresSubscriptionPeriod: false,
-    };
-  }
-
-  return null;
+export function getEmployerProductPlan(name: string) {
+  const key = name.trim().toLowerCase();
+  return Object.hasOwn(plans, key) ? plans[key as keyof typeof plans] : null;
 }
 
-function rpcErrorMessage(error: unknown): string {
-  if (error && typeof error === "object" && "message" in error) {
-    return String(error.message);
-  }
-
-  return String(error);
+export function stripeId(value: string | { id: string } | null | undefined) {
+  return typeof value === "string" ? value : value?.id ?? null;
 }
 
-async function callRpc(
+export function productName(product?: Stripe.Price["product"] | null) {
+  return product && typeof product === "object" && "name" in product ? product.name : "";
+}
+
+export function isPriorityProduct(name: string) {
+  return name.trim().toLowerCase() === "priority job alerts";
+}
+
+export type CheckoutItem = {
+  hasMore: boolean;
+  quantity: number | null;
+  name: string;
+  currency?: string;
+  cents?: number | null;
+};
+
+export function checkoutProduct(item: CheckoutItem, mode: string) {
+  if (item.hasMore || item.quantity !== 1) throw new Error("checkout_line_count");
+  if (mode === "subscription" && isPriorityProduct(item.name)) return "priority";
+  const plan = getEmployerProductPlan(item.name);
+  if (mode !== "payment" || !plan || item.currency !== "usd" || item.cents !== plan.cents) {
+    throw new Error("checkout_product_unrecognized");
+  }
+  return plan;
+}
+
+export function isPaidCheckoutSession(session: { payment_status: string }) {
+  return session.payment_status === "paid";
+}
+
+export function checkoutPaymentId(session: Pick<Stripe.Checkout.Session, "payment_intent" | "id">) {
+  // Keep the incident deduplication key. Older orders used the session ID as a fallback.
+  return stripeId(session.payment_intent) ?? session.id;
+}
+
+export function invoiceSubscriptionId(invoice: Stripe.Invoice) {
+  const legacy = (invoice as Stripe.Invoice & { subscription?: string | Stripe.Subscription }).subscription;
+  return stripeId(invoice.parent?.subscription_details?.subscription ?? legacy);
+}
+
+export type InvoiceLine = Pick<Stripe.InvoiceLineItem, "amount" | "parent" | "period"> & {
+  subscription?: string | { id: string } | null;
+  proration?: boolean;
+  type?: string;
+};
+
+export function paidInvoicePeriod(lines: InvoiceLine[], subscriptionId: string) {
+  const periods = lines.flatMap((line) => {
+    const details = line.parent?.subscription_item_details;
+    const matches = details
+      ? details.subscription === subscriptionId && !details.proration
+      : line.type === "subscription" && stripeId(line.subscription) === subscriptionId && !line.proration;
+    return matches && line.amount >= 0 && Number.isSafeInteger(line.period.end) &&
+      line.period.end > line.period.start ? [line.period.end] : [];
+  });
+  if (!periods.length) throw new Error("invoice_paid_period_missing");
+  // For a multi-item legacy subscription, do not extend past the earliest covered item.
+  return timestamp(Math.min(...periods));
+}
+
+export function timestamp(seconds: number) {
+  const date = new Date(seconds * 1000);
+  if (seconds <= 0 || !Number.isFinite(date.getTime())) throw new Error("invalid_stripe_timestamp");
+  return date.toISOString();
+}
+
+export async function billingRpc(
   rpc: RpcExecutor,
-  functionName: string,
-  parameters: Record<string, unknown>
-): Promise<unknown> {
-  const { data, error } = await rpc(functionName, parameters);
-
-  if (error) {
-    throw new Error(`${functionName} failed: ${rpcErrorMessage(error)}`);
+  name: string,
+  input: Record<string, unknown>,
+  expected: readonly string[]
+) {
+  const { data, error } = await rpc(name, input);
+  if (error || typeof data !== "string" || !expected.includes(data)) {
+    throw new Error(name + "_failed");
   }
-
   return data;
 }
 
-export type EmployerCheckoutInput = {
-  eventId: string;
-  productName: string;
-  employerName: string;
-  employerEmail: string;
-  paymentId: string | null;
-  customerId: string | null;
-  subscriptionId: string | null;
-  unlimitedUntil: string | null;
-};
-
 export async function recordEmployerCheckout(
   rpc: RpcExecutor,
-  input: EmployerCheckoutInput
-): Promise<"created" | "duplicate"> {
-  const plan = getEmployerProductPlan(input.productName);
-
-  if (!plan) {
-    throw new Error("Unrecognized employer product: cannot create employer access.");
-  }
-
-  if (plan.requiresSubscriptionPeriod && !input.unlimitedUntil) {
-    throw new Error("A subscription period end is required for unlimited plans.");
-  }
-
-  const result = await callRpc(rpc, "record_employer_checkout", {
-    p_event_id: input.eventId,
-    p_employer_name: input.employerName,
-    p_employer_email: input.employerEmail.trim().toLowerCase(),
-    p_plan_type: plan.planType,
-    p_remaining_posts: plan.remainingPosts,
-    p_unlimited_until: input.unlimitedUntil,
-    p_has_featured: plan.hasFeatured,
-    p_has_urgent: plan.hasUrgent,
-    p_has_social: plan.hasSocial,
-    p_stripe_payment_id: input.paymentId,
-    p_stripe_customer_id: input.customerId,
-    p_stripe_subscription_id: input.subscriptionId,
-    p_payment_method: "stripe",
-    p_notes: `Created automatically from Stripe product: ${input.productName}`,
-  });
-
-  if (result !== "created" && result !== "duplicate") {
-    throw new Error("Unexpected result recording employer checkout.");
-  }
-
-  return result;
-}
-
-export type PaidInvoice = {
-  billing_reason: string | null;
-  period_end: number | null;
-  parent?: {
-    subscription_details?: {
-      subscription?: string | { id: string } | null;
-    } | null;
-  } | null;
-  subscription?: string | { id: string } | null;
-};
-
-function stripeObjectId(value: string | { id: string } | null | undefined): string | null {
-  if (typeof value === "string") return value;
-  return value?.id ?? null;
-}
-
-export async function extendEmployerAccessForPaidInvoice(
-  rpc: RpcExecutor,
   eventId: string,
-  invoice: PaidInvoice
-): Promise<"ignored" | "extended" | "duplicate" | "unmatched"> {
-  if (invoice.billing_reason !== "subscription_cycle") {
-    return "ignored";
-  }
-
-  const subscription =
-    invoice.parent?.subscription_details?.subscription ?? invoice.subscription;
-  const subscriptionId = stripeObjectId(subscription);
-
-  if (!subscriptionId || !invoice.period_end || invoice.period_end <= 0) {
-    throw new Error("Paid renewal invoice is missing its subscription or period end.");
-  }
-
-  const periodEnd = new Date(invoice.period_end * 1000);
-  if (Number.isNaN(periodEnd.getTime())) {
-    throw new Error("Paid renewal invoice has an invalid period end.");
-  }
-
-  const result = await callRpc(rpc, "extend_employer_subscription_access", {
+  session: Stripe.Checkout.Session,
+  item: CheckoutItem,
+  email: string
+) {
+  const plan = checkoutProduct(item, session.mode);
+  if (plan === "priority") throw new Error("employer_product_required");
+  return billingRpc(rpc, "record_employer_checkout", {
     p_event_id: eventId,
-    p_stripe_subscription_id: subscriptionId,
-    p_period_end: periodEnd.toISOString(),
-  });
-
-  if (result !== "extended" && result !== "duplicate" && result !== "unmatched") {
-    throw new Error("Unexpected result extending employer subscription access.");
-  }
-
-  return result;
-}
-
-export type EmployerAccessSnapshot = {
-  status?: string | null;
-  remaining_posts?: number | null;
-  unlimited_until?: string | null;
-};
-
-export function isEmployerAccessActive(
-  order: EmployerAccessSnapshot
-): boolean {
-  const status = String(order.status ?? "").trim().toLowerCase();
-  const hasRemainingPosts =
-    typeof order.remaining_posts === "number" && order.remaining_posts > 0;
-
-  const unlimitedUntil = order.unlimited_until
-    ? new Date(order.unlimited_until)
-    : null;
-  const hasUnlimitedAccess =
-    Boolean(unlimitedUntil) &&
-    !Number.isNaN(unlimitedUntil!.getTime()) &&
-    unlimitedUntil!.getTime() > Date.now();
-
-  if (!status && !hasRemainingPosts && !hasUnlimitedAccess) {
-    return false;
-  }
-
-  return status === "active" || hasRemainingPosts || hasUnlimitedAccess;
-}
-
-export function resolveEmployerSubscriptionAccess({
-  currentStatus,
-  unlimitedUntil,
-  paidThroughTimestamp,
-  eventType,
-}: {
-  currentStatus?: string | null;
-  unlimitedUntil?: string | null;
-  paidThroughTimestamp?: number | null;
-  eventType?: "customer.subscription.deleted" | "customer.subscription.updated" | "invoice.payment_failed" | "invoice.paid" | "checkout.session.completed" | string;
-}): { status: string; unlimited_until: string | null; isActive: boolean } {
-  const now = Date.now();
-  const candidateEnd = paidThroughTimestamp
-    ? new Date(paidThroughTimestamp * 1000)
-    : unlimitedUntil
-      ? new Date(unlimitedUntil)
-      : null;
-
-  const effectiveExpiry =
-    candidateEnd && !Number.isNaN(candidateEnd.getTime()) ? candidateEnd : null;
-  const isPaidThrough = effectiveExpiry ? effectiveExpiry.getTime() > now : false;
-
-  if (eventType === "customer.subscription.deleted" || eventType === "customer.subscription.updated") {
-    if (isPaidThrough) {
-      return {
-        status: "active",
-        unlimited_until: effectiveExpiry!.toISOString(),
-        isActive: true,
-      };
-    }
-
-    return {
-      status: "expired",
-      unlimited_until: effectiveExpiry ? effectiveExpiry.toISOString() : null,
-      isActive: false,
-    };
-  }
-
-  if (eventType === "invoice.payment_failed") {
-    if (isPaidThrough) {
-      return {
-        status: "active",
-        unlimited_until: effectiveExpiry!.toISOString(),
-        isActive: true,
-      };
-    }
-
-    return {
-      status: "expired",
-      unlimited_until: effectiveExpiry ? effectiveExpiry.toISOString() : null,
-      isActive: false,
-    };
-  }
-
-  if (eventType === "invoice.paid" || eventType === "checkout.session.completed") {
-    if (effectiveExpiry && effectiveExpiry.getTime() > now) {
-      return {
-        status: "active",
-        unlimited_until: effectiveExpiry.toISOString(),
-        isActive: true,
-      };
-    }
-
-    return {
-      status: String(currentStatus ?? "active").trim().toLowerCase() || "active",
-      unlimited_until: effectiveExpiry ? effectiveExpiry.toISOString() : null,
-      isActive: !!effectiveExpiry && effectiveExpiry.getTime() > now,
-    };
-  }
-
-  if (currentStatus && currentStatus.toLowerCase() === "expired") {
-    return {
-      status: "expired",
-      unlimited_until: effectiveExpiry ? effectiveExpiry.toISOString() : null,
-      isActive: false,
-    };
-  }
-
-  return {
-    status: String(currentStatus ?? "active").trim().toLowerCase() || "active",
-    unlimited_until: effectiveExpiry ? effectiveExpiry.toISOString() : null,
-    isActive: isPaidThrough,
-  };
-}
-
-export function isPaidCheckoutSession(
-  session: { payment_status?: string | null } | null | undefined
-): boolean {
-  return String(session?.payment_status ?? "").trim().toLowerCase() === "paid";
+    p_employer_name: session.customer_details?.name || "",
+    p_employer_email: email,
+    p_plan_type: "single_job",
+    p_remaining_posts: 1,
+    p_unlimited_until: null,
+    p_has_featured: plan.featured,
+    p_has_urgent: plan.urgent,
+    p_has_social: false,
+    p_stripe_payment_id: checkoutPaymentId(session),
+    p_stripe_customer_id: stripeId(session.customer),
+    p_stripe_subscription_id: null,
+    p_payment_method: "stripe",
+    p_notes: `Created automatically from Stripe product: ${item.name}`,
+  }, ["created", "duplicate"]);
 }

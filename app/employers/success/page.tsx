@@ -22,8 +22,8 @@ export default function EmployerSuccessPage() {
         </p>
 
         <p className="mt-4 text-base leading-7 text-slate-600">
-          Please use the same email address you entered during checkout when you
-          continue to the posting form. Access may take a short time to become
+          Use the email address you entered during checkout. We’ll send a verification
+          code to that address from the posting form. Access may take a short time to become
           available while payment processing completes.
         </p>
 

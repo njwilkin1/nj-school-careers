@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 function formatDate(dateString: string) {
@@ -56,7 +56,9 @@ export default function PostJobForm() {
 
   const [accessEmail, setAccessEmail] = useState("");
   const [accessVerified, setAccessVerified] = useState(false);
-  const [employerOrderId, setEmployerOrderId] = useState<string | null>(null);
+  const [codeRequested, setCodeRequested] = useState(false);
+  const [verificationCode, setVerificationCode] = useState("");
+  const submissionId = useRef<string | null>(null);
   const [accessLoading, setAccessLoading] = useState(false);
   const [accessError, setAccessError] = useState("");
 
@@ -104,22 +106,21 @@ export default function PostJobForm() {
         },
         body: JSON.stringify({
           email: accessEmail.trim().toLowerCase(),
+          action: codeRequested ? "verify" : "request",
+          code: codeRequested ? verificationCode : undefined,
         }),
       });
 
       const data = await res.json();
 
       if (!res.ok) {
-        throw new Error(data.error || "No active employer plan found.");
+        throw new Error(data.error || "Unable to verify employer access.");
       }
 
-      setEmployerOrderId(data.order.id);
-      setAccessVerified(true);
-    } catch (err: any) {
-      setAccessError(
-        err.message ||
-          "We could not verify an active employer plan for that email."
-      );
+      if (codeRequested) setAccessVerified(true);
+      else setCodeRequested(true);
+    } catch (err: unknown) {
+      setAccessError(err instanceof Error ? err.message : "Unable to verify employer access.");
     } finally {
       setAccessLoading(false);
     }
@@ -150,11 +151,11 @@ export default function PostJobForm() {
     const finalDeadline =
       formData.applicationDeadline || addDays(formData.postingDate, 45);
 
+    submissionId.current ??= crypto.randomUUID();
     const payload = {
       ...formData,
       applicationDeadline: finalDeadline,
-      employerEmail: accessEmail.trim().toLowerCase(),
-      employerOrderId,
+      requestId: submissionId.current,
     };
 
     try {
@@ -183,16 +184,15 @@ export default function PostJobForm() {
       );
 
       router.push("/post-job/confirmation");
-    } catch (err: any) {
-  setPreviewOpen(false);
-
-  setStatus({
-    type: "error",
-    message: err.message || "Something went wrong.",
-  });
-
-  setLoading(false);
-}
+    } catch (err: unknown) {
+      setPreviewOpen(false);
+      setStatus({
+        type: "error",
+        message: err instanceof Error ? err.message : "Something went wrong.",
+      });
+    } finally {
+      setLoading(false);
+    }
   };
 
   if (!accessVerified) {
@@ -227,18 +227,47 @@ export default function PostJobForm() {
               type="email"
               required
               value={accessEmail}
-              onChange={(e) => setAccessEmail(e.target.value)}
+              onChange={(e) => {
+                setAccessEmail(e.target.value);
+                setCodeRequested(false);
+                setVerificationCode("");
+              }}
               placeholder="hr@district.org"
               className={inputClass}
             />
           </div>
+
+          {codeRequested && (
+            <div className="mt-6">
+              <p className="mb-2 text-sm text-slate-600">
+                If posting access is available, check your email for a code. Recent payments may take time to clear.
+              </p>
+              <label className={labelClass} htmlFor="employer-code">Verification code</label>
+              <input
+                id="employer-code"
+                value={verificationCode}
+                onChange={(e) => setVerificationCode(e.target.value)}
+                autoComplete="one-time-code"
+                required
+                maxLength={12}
+                className={inputClass}
+              />
+              <button
+                type="button"
+                onClick={() => { setCodeRequested(false); setVerificationCode(""); }}
+                className="mt-2 text-sm font-semibold text-orange-600"
+              >
+                Request another code
+              </button>
+            </div>
+          )}
 
           <button
             type="submit"
             disabled={accessLoading}
             className="mt-6 w-full rounded-xl bg-orange-500 px-6 py-3 text-sm font-semibold text-white transition hover:bg-orange-600 disabled:opacity-60"
           >
-            {accessLoading ? "Verifying..." : "Continue to Job Form"}
+            {accessLoading ? "Please wait…" : codeRequested ? "Continue to Job Form" : "Email me a verification code"}
           </button>
 
           <p className="mt-5 text-sm leading-6 text-slate-600">
