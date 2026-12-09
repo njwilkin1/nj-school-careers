@@ -294,13 +294,14 @@ export async function generateMetadata({
 
   const isImportedJob = /^\d+$/.test(slug);
 
-const { data, error } = isImportedJob
+const { data } = isImportedJob
   ? await supabase
       .from("job_imports")
       .select("*")
       .eq("id", Number(slug))
+    .or("status.eq.new,status.eq.published,status.is.null")
       .maybeSingle()
-    : await supabase.from("jobs").select("*").eq("slug", slug).maybeSingle();
+    : await supabase.from("jobs").select("*").eq("slug", slug).eq("status", "published").maybeSingle();
 
   if (!data) {
     return {
@@ -344,8 +345,9 @@ export default async function JobDetailPage({ params }: PageProps) {
      .from("job_imports")
 .select("*")
 .eq("id", Number(slug))
+    .or("status.eq.new,status.eq.published,status.is.null")
 .maybeSingle()
-    : await supabase.from("jobs").select("*").eq("slug", slug).maybeSingle();
+    : await supabase.from("jobs").select("*").eq("slug", slug).eq("status", "published").maybeSingle();
 
   if (error || !data) {
     console.error("Job detail fetch error:", error, "slug/id:", slug);
@@ -402,7 +404,7 @@ export default async function JobDetailPage({ params }: PageProps) {
             },
             employmentType: "FULL_TIME",
             url: `https://www.njschoolcareers.com/jobs/${job.slug || job.id}`,
-          }),
+          }).replace(/</g, "\\u003c"),
         }}
       />
 

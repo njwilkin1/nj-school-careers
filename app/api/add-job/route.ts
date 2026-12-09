@@ -1,3 +1,4 @@
+import { adminDenial } from "@/app/lib/admin-auth";
 import { createClient } from "@supabase/supabase-js";
 
 function slugify(value: string) {
@@ -36,6 +37,8 @@ function toLineArray(value: string) {
 }
 
 export async function POST(req: Request) {
+  const denied = adminDenial(req);
+  if (denied) return denied;
   try {
     const body = await req.json();
 

@@ -12,14 +12,13 @@ function PriorityAlertsSuccessContent() {
   const [jobType, setJobType] = useState("");
   const [loading, setLoading] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [purchaseVerified, setPurchaseVerified] = useState(false);
+  const [verifiedSessionId, setVerifiedSessionId] = useState<string | null>(null);
+  const purchaseVerified = !!sessionId && verifiedSessionId === sessionId;
   const [error, setError] = useState("");
+  const displayError = sessionId ? error : "We could not verify your Priority Job Alerts purchase.";
 
   useEffect(() => {
-    if (!sessionId) {
-      setError("We could not verify your Priority Job Alerts purchase.");
-      return;
-    }
+    if (!sessionId) return;
 
     let cancelled = false;
 
@@ -41,7 +40,7 @@ function PriorityAlertsSuccessContent() {
 
         if (cancelled) return;
 
-        setPurchaseVerified(true);
+        setVerifiedSessionId(sessionId);
 
         const storageKey = `priority-alert-purchase-${sessionId}`;
 
@@ -204,9 +203,9 @@ function PriorityAlertsSuccessContent() {
             </select>
           </div>
 
-          {error && (
+          {displayError && (
             <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">
-              {error}
+              {displayError}
             </p>
           )}
 

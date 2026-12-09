@@ -1,7 +1,10 @@
+import { adminDenial } from "@/app/lib/admin-auth";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 export async function POST(req: Request) {
+  const denied = adminDenial(req);
+  if (denied) return denied;
   const body = await req.json();
 
   const supabase = createClient(

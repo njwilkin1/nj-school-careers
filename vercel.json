@@ -7,6 +7,15 @@
     {
       "path": "/api/cron/import-jobs",
       "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/cron/reconcile-payments",
+      "schedule": "0 13 * * *"
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "audit/payment-reliability": false
+    }
+  }
 }
