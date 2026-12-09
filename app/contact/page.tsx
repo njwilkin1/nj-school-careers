@@ -58,15 +58,8 @@ export default function ContactPage() {
           </p>
 
           <p className="mt-4 text-sm leading-6 text-slate-600">
-            Email is the best way to reach us. School districts and employers
-            may also leave a voicemail or text message at{" "}
-            <a
-              href="tel:+12017465250"
-              className="font-semibold text-slate-800 hover:text-orange-600"
-            >
-              (201) 746-5250
-            </a>
-            . We typically respond within 1 business day.
+            Email is the best way to reach us. We typically respond within
+            1 business day.
           </p>
         </div>
 
