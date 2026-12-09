@@ -211,8 +211,6 @@ export default function PricingPage() {
 							info@njschoolcareers.com
 						</a>
 					</p>
-
-					<p className="text-slate-600 mt-1">(201) 746-5250</p>
 				</div>
 			</div>
 		</main>

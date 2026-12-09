@@ -304,16 +304,7 @@ export default function AdvertisePage() {
               </h2>
 
               <p className="mt-5 text-lg leading-8 text-slate-700">
-                PLEASE CONTACT THE SALES DEPARTMENT
-                <br />
-                AT{" "}
-                <a
-                  href="tel:2017465250"
-                  className="font-semibold text-blue-700 hover:text-blue-800"
-                >
-                  (201) 746-5250
-                </a>{" "}
-                FOR RATE INFORMATION
+                Email the sales department for rate information.
               </p>
 
               <p className="mt-4">
@@ -330,16 +321,6 @@ export default function AdvertisePage() {
               <h3 className="text-2xl font-bold text-slate-950">
                 Sales Staff
               </h3>
-
-              <p className="mt-3 text-slate-700">
-                Reach your target market, call us at{" "}
-                <a
-                  href="tel:2017465250"
-                  className="font-semibold text-blue-700 hover:text-blue-800"
-                >
-                  (201) 746-5250
-                </a>
-              </p>
 
               <div className="mt-6 border-t border-slate-200 pt-6">
                 <p className="font-bold text-slate-950">Wilkin Santana</p>
